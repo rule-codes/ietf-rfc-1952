@@ -1,0 +1,135 @@
+import Byte
+import IETF_RFC_1952
+import Testing
+
+#if os(Linux) || os(macOS)
+    import Process
+#endif
+
+private typealias Gzip = IETF.RFC.`1952`
+
+@Suite struct `IETF.RFC.1952 Tests` {}
+
+extension `IETF.RFC.1952 Tests` {
+
+    @Test(arguments: [Fixture.tool, Fixture.python])
+    func `a file made by gzip or by Python is read with its name and time`(file: [Byte]) throws {
+        let (member, rest) = try Gzip.member(file)
+        #expect(member.content == Fixture.text && rest.isEmpty)
+        #expect(member.header.name == Gzip.Header.Text([Byte](bitPatterns: [UInt8]("hello.txt".utf8))))
+        #expect(member.header.modified == 1_700_000_000 && member.header.compression == .best)
+    }
+
+    @Test
+    func `every field of a header is read, and written back byte for byte`() throws {
+        let header = try Gzip.member(Fixture.full).member.header
+        #expect(header.kind == .text && header.check == .checked && header.system == .unix)
+        #expect(header.extra?.bytes == [Byte](bitPatterns: [UInt8]("ap\u{2}\u{0}hi".utf8)))
+        #expect(header.comment?.bytes == [Byte](bitPatterns: [UInt8]("a comment".utf8)))
+        let written = Gzip.compress(Fixture.text, level: .best, header: header)
+        #expect(try Gzip.member(written).member == Gzip.Member(header: header, content: Fixture.text))
+        #expect(written.prefix(40) == Fixture.full.prefix(40))
+    }
+
+    @Test(arguments: IETF.RFC.`1951`.Level.allCases)
+    func `one member written at each level reads back`(level: IETF.RFC.`1951`.Level) throws {
+        let input = [Byte]((0..<5_000).map { Byte(UInt8(truncatingIfNeeded: $0 / 7)) })
+        #expect(try Gzip.decompress(Gzip.compress(input, level: level)) == input)
+    }
+
+    @Test
+    func `several members are read one after another, an empty one among them`() throws {
+        let file = Fixture.tool + Fixture.empty + Fixture.full
+        let members = try Gzip.members(file)
+        #expect(members.map(\.content) == [Fixture.text, [], Fixture.text])
+        #expect(try Gzip.decompress(file) == Fixture.text + Fixture.text)
+        #expect(try Gzip.member(file).rest == Fixture.empty + Fixture.full)
+    }
+
+    @Test
+    func `each fault has its own error`() {
+        let file = Fixture.full
+        func changed(_ index: Int, to value: UInt8) -> [Byte] {
+            var file = file
+            file[index] = Byte(value)
+            return file
+        }
+        let cases: [([Byte], Gzip.Error)] = [
+            (changed(0, to: 0x1E), .magic),
+            (changed(2, to: 7), .method(Byte(7))),
+            (changed(3, to: 0x3F), .flags(Byte(0x3F))),
+            (changed(4, to: 1), .headerChecksum),
+            (changed(file.count - 8, to: 0), .checksum),
+            (changed(file.count - 4, to: 0), .length),
+            (file + [Byte(0)], .trailing),
+            (Fixture.empty + [Byte(0x1F)], .trailing),
+            ([], .truncated),
+        ]
+        for (input, error) in cases {
+            #expect(throws: error) { try Gzip.decompress(input) }
+        }
+    }
+
+    @Test(arguments: [Fixture.full, Fixture.tool])
+    func `a file cut short at any byte is refused as truncated`(file: [Byte]) {
+        for length in 0..<file.count {
+            #expect(throws: Gzip.Error.truncated) { try Gzip.decompress(file.prefix(length)) }
+        }
+    }
+
+    @Test
+    func `the bound holds over all members and stops a small file that grows`() throws {
+        #expect(try Gzip.decompress(Fixture.tool + Fixture.tool, maximum: 48).count == 48)
+        #expect(throws: Gzip.Error.oversized(maximum: 47)) { try Gzip.decompress(Fixture.tool + Fixture.tool, maximum: 47) }
+        let bomb = Gzip.compress([Byte](repeating: Byte(0), count: 4_000_000), level: .best)
+        #expect(bomb.count < 20_000)
+        #expect(throws: Gzip.Error.oversized(maximum: 1_000)) { try Gzip.decompress(bomb, maximum: 1_000) }
+    }
+
+    @Test
+    func `a member read in bounded pieces ends where it does read whole`() throws {
+        for count in 480..<560 {
+            var state: UInt32 = 2_463_534_242
+            let input = [Byte](
+                (0..<count).map { _ in
+                    state ^= state << 13
+                    state ^= state >> 17
+                    state ^= state << 5
+                    return Byte(UInt8(truncatingIfNeeded: state))
+                }
+            )
+            let file = Gzip.compress(input, level: .best)
+            #expect(try Gzip.decompress(file + file, maximum: Cardinal(UInt(2 * count))) == input + input)
+        }
+    }
+
+    @Test
+    func `bytes that begin as gzip are recognized`() {
+        #expect(Gzip.recognizes(Fixture.tool))
+        #expect(!Gzip.recognizes(Fixture.text) && !Gzip.recognizes(Fixture.tool.prefix(1)))
+    }
+
+    @Test
+    func `a name holds no zero byte and an extra field at most 65,535 bytes`() {
+        #expect(Gzip.Header.Text([Byte(0x61), Byte(0)]) == nil)
+        #expect(Gzip.Header.Extra([Byte](repeating: Byte(1), count: 65_536)) == nil)
+        #expect(Gzip.Header.Extra([Byte](repeating: Byte(1), count: 65_535)) != nil)
+    }
+
+    #if os(Linux) || os(macOS)
+        @Test(arguments: IETF.RFC.`1951`.Level.allCases)
+        func `gzip -t reads what the package writes`(level: IETF.RFC.`1951`.Level) throws {
+            let header = try Gzip.member(Fixture.full).member.header
+            for file in [Gzip.compress(Fixture.text, level: level), Gzip.compress(Fixture.text, level: level, header: header)] {
+                let octal = file.map { byte in
+                    let value = byte.underlying
+                    return "\\\(value >> 6)\((value >> 3) & 7)\(value & 7)"
+                }.joined()
+                let output = try Process.Spawn.run(
+                    .init(executable: "/bin/sh", arguments: ["-c", "printf '\(octal)' | gzip -t"])
+                )
+                #expect(output.status == .exited(code: 0))
+            }
+        }
+    #endif
+}
