@@ -22,11 +22,13 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/ietf-rfc", branch: "main"),
         .package(url: "https://github.com/rule-codes/ietf-rfc-1951", branch: "main"),
         .package(url: "https://github.com/rule-codes/process", branch: "main"),
+        .package(url: "https://github.com/rule-codes/product", branch: "main", traits: ["Macro"]),
     ],
     targets: [
         .target(
             name: "IETF RFC 1952",
             dependencies: [
+                .product(name: "Product Macro", package: "product"),
                 .product(name: "Binary", package: "binary"),
                 .product(name: "Byte", package: "byte"),
                 .product(name: "CRC", package: "crc"),
