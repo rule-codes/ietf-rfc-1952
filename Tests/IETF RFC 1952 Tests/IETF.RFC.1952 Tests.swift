@@ -107,6 +107,13 @@ extension `IETF.RFC.1952 Tests` {
         }
     }
 
+    @Test(arguments: 0..<4)
+    func `a wrong CRC32 is refused before the length after it is read whole`(read: Int) {
+        var file = Fixture.tool.dropLast(4 - read)
+        file[file.endIndex - read - 1] = Byte(~file[file.endIndex - read - 1].underlying)
+        #expect(throws: Gzip.Error.checksum) { try Gzip.decompress(file) }
+    }
+
     @Test
     func `the bound holds over all members and stops a small file that grows`() throws {
         #expect(try Gzip.decompress(Fixture.tool + Fixture.tool, maximum: 48).count == 48)

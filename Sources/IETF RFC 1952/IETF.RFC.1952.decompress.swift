@@ -89,13 +89,13 @@ extension IETF.RFC.`1952` {
     private static func member(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> Member {
         let header = try Header(input, at: &index)
         let content = try content(input, at: &index, room: room)
-        guard input.endIndex - index >= 8 else { throw .truncated }
-        func word() -> UInt32 {
+        func word() throws(Error) -> UInt32 {
+            guard input.endIndex - index >= 4 else { throw .truncated }
             defer { index += 4 }
             return (0..<4).reduce(into: UInt32(0)) { $0 |= UInt32(input[index + $1].underlying) << (8 * $1) }
         }
-        guard word() == CRC<UInt32>.checksum(content, .v42) else { throw .checksum }
-        guard word() == UInt32(truncatingIfNeeded: content.count) else { throw .length }
+        guard try word() == CRC<UInt32>.checksum(content, .v42) else { throw .checksum }
+        guard try word() == UInt32(truncatingIfNeeded: content.count) else { throw .length }
         return Member(header: header, content: content)
     }
 
