@@ -56,10 +56,10 @@ extension IETF.RFC.`1952`.Header {
         output.append(contentsOf: header)
     }
 
-    init(_ input: [Byte], at index: inout Int) throws(IETF.RFC.`1952`.Error) {
+    init(_ input: ArraySlice<Byte>, at index: inout Int) throws(IETF.RFC.`1952`.Error) {
         let start = index
         func take(_ count: Int) throws(IETF.RFC.`1952`.Error) -> ArraySlice<Byte> {
-            guard input.count - index >= count else { throw .truncated }
+            guard input.endIndex - index >= count else { throw .truncated }
             defer { index += count }
             return input[index..<(index + count)]
         }
@@ -78,11 +78,12 @@ extension IETF.RFC.`1952`.Header {
         for expected in IETF.RFC.`1952`.magic {
             guard try take(1).first == expected else { throw .magic }
         }
-        let fixed = try take(8)
-        let first = fixed.startIndex
-        guard fixed[first] == IETF.RFC.`1952`.method else { throw .method(fixed[first]) }
-        let flags = fixed[first + 1].underlying
-        guard flags & Flag.reserved == 0 else { throw .flags(fixed[first + 1]) }
+        let form = try take(2)
+        let first = form.startIndex
+        guard form[first] == IETF.RFC.`1952`.method else { throw .method(form[first]) }
+        let flags = form[first + 1].underlying
+        guard flags & Flag.reserved == 0 else { throw .flags(form[first + 1]) }
+        let fixed = try take(6)
         let time = (0..<4).reduce(into: UInt32(0)) { $0 |= UInt32(fixed[first + 2 + $1].underlying) << (8 * $1) }
 
         self.init(

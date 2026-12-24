@@ -18,7 +18,7 @@ extension IETF.RFC.`1952` {
         _ input: Bytes,
         maximum: Cardinal = .max
     ) throws(Error) -> [Member] where Bytes: Swift::Collection, Bytes.Element == Byte {
-        let input = [Byte](input)
+        let input = [Byte](input)[...]
         var members: [Member] = []
         var index = 0
         var left = Int(clamping: maximum)
@@ -33,7 +33,7 @@ extension IETF.RFC.`1952` {
             }
             left -= member.content.count
             members.append(member)
-        } while index < input.count
+        } while index < input.endIndex
         return members
     }
 
@@ -41,16 +41,24 @@ extension IETF.RFC.`1952` {
         _ input: Bytes,
         maximum: Cardinal = .max
     ) throws(Error) -> (member: Member, rest: [Byte]) where Bytes: Swift::Collection, Bytes.Element == Byte {
-        let input = [Byte](input)
-        var index = 0
-        let member: Member
+        var rest = [Byte](input)[...]
+        let member = try member(from: &rest, maximum: maximum)
+        return (member, [Byte](rest))
+    }
+
+    public static func member(
+        from input: inout ArraySlice<Byte>,
+        maximum: Cardinal = .max
+    ) throws(Error) -> Member {
+        var index = input.startIndex
         do throws(Error) {
-            member = try Self.member(input, at: &index, room: Int(clamping: maximum))
+            let member = try member(input, at: &index, room: Int(clamping: maximum))
+            input = input[index...]
+            return member
         } catch {
             if case .oversized = error { throw .oversized(maximum: maximum) }
             throw error
         }
-        return (member, [Byte](input[index...]))
     }
 
     public static func decompress<Input, Output>(
@@ -78,10 +86,10 @@ extension IETF.RFC.`1952` {
         return output
     }
 
-    private static func member(_ input: [Byte], at index: inout Int, room: Int) throws(Error) -> Member {
+    private static func member(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> Member {
         let header = try Header(input, at: &index)
         let content = try content(input, at: &index, room: room)
-        guard input.count - index >= 8 else { throw .truncated }
+        guard input.endIndex - index >= 8 else { throw .truncated }
         func word() -> UInt32 {
             defer { index += 4 }
             return (0..<4).reduce(into: UInt32(0)) { $0 |= UInt32(input[index + $1].underlying) << (8 * $1) }
@@ -91,14 +99,14 @@ extension IETF.RFC.`1952` {
         return Member(header: header, content: content)
     }
 
-    private static func content(_ input: [Byte], at index: inout Int, room: Int) throws(Error) -> [Byte] {
+    private static func content(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> [Byte] {
         var decompressor = IETF.RFC.`1951`.Decompressor()
         var content: [Byte] = []
         let piece = room == .max ? input.count : 512
         while !decompressor.isFinished {
-            guard index < input.count else { throw .truncated }
+            guard index < input.endIndex else { throw .truncated }
             do throws(IETF.RFC.`1951`.Error) {
-                index = try decompressor.update(input[index..<(index + min(piece, input.count - index))], into: &content)
+                index = try decompressor.update(input[index..<(index + min(piece, input.endIndex - index))], into: &content)
             } catch {
                 throw .deflate(error)
             }

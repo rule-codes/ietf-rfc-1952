@@ -47,6 +47,34 @@ extension `IETF.RFC.1952 Tests` {
     }
 
     @Test
+    func `members are taken from the front of a slice, and a refused one stays`() throws {
+        var rest = (Fixture.tool + Fixture.full)[...]
+        #expect(try Gzip.member(from: &rest).content == Fixture.text)
+        #expect(rest == Fixture.full[...])
+        #expect(throws: Gzip.Error.oversized(maximum: 23)) { try Gzip.member(from: &rest, maximum: 23) }
+        #expect(rest == Fixture.full[...])
+        #expect(try Gzip.member(from: &rest).content == Fixture.text)
+        #expect(rest.isEmpty)
+    }
+
+    @Test
+    func `a member written for a small window holds no match beyond it`() throws {
+        var state: UInt32 = 2_463_534_242
+        let block = (0..<1_000).map { _ in
+            state ^= state << 13
+            state ^= state >> 17
+            state ^= state << 5
+            return Byte(UInt8(truncatingIfNeeded: state))
+        }
+        let window = try IETF.RFC.`1951`.Window(bits: 9)
+        let small = Gzip.compress(block + block, level: .best, window: window)
+        #expect(small.count > 2_000)
+        #expect(Gzip.compress(block + block, level: .best).count < 1_100)
+        let deflated = small.dropFirst(10).dropLast(8)
+        #expect(try IETF.RFC.`1951`.decompress(deflated, window: window) == block + block)
+    }
+
+    @Test
     func `each fault has its own error`() {
         let file = Fixture.full
         func changed(_ index: Int, to value: UInt8) -> [Byte] {
@@ -64,6 +92,8 @@ extension `IETF.RFC.1952 Tests` {
             (file + [Byte(0)], .trailing),
             (Fixture.empty + [Byte(0x1F)], .trailing),
             ([], .truncated),
+            ([Byte](changed(2, to: 7).prefix(4)), .method(Byte(7))),
+            ([Byte](changed(3, to: 0x3F).prefix(4)), .flags(Byte(0x3F))),
         ]
         for (input, error) in cases {
             #expect(throws: error) { try Gzip.decompress(input) }
