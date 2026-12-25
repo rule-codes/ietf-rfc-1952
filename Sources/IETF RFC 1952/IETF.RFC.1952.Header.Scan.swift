@@ -15,6 +15,7 @@ extension IETF.RFC.`1952`.Header.Scan {
     where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
         while field != .whole, let byte = rest.first {
             rest = rest.dropFirst()
+            if bytes.isEmpty { bytes.reserveCapacity(10) }
             bytes.append(byte)
             try check(byte)
             advance(past: byte)

@@ -35,7 +35,7 @@ extension IETF.RFC.`1952`.Compressor {
         Output.Element == Byte
     {
         writeHeader(into: &output)
-        checksum.update(input)
+        checksum.take(input)
         count &+= UInt32(truncatingIfNeeded: input.count)
         deflate.update(input, into: &output)
     }

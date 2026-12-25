@@ -185,7 +185,7 @@ extension IETF.RFC.`1952`.Decompressor {
             throw .deflate(error)
         }
         let handed = output[output.index(output.startIndex, offsetBy: known)...]
-        checksum.update(handed)
+        checksum.take(handed)
         count &+= UInt32(truncatingIfNeeded: handed.count)
     }
 
