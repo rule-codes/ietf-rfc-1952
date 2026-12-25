@@ -1,5 +1,4 @@
 public import Byte
-internal import CRC
 public import Cardinal
 internal import IETF_RFC_1951
 
@@ -87,31 +86,14 @@ extension IETF.RFC.`1952` {
     }
 
     private static func member(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> Member {
-        let header = try Header(input, at: &index)
-        let content = try content(input, at: &index, room: room)
-        func word() throws(Error) -> UInt32 {
-            guard input.endIndex - index >= 4 else { throw .truncated }
-            defer { index += 4 }
-            return (0..<4).reduce(into: UInt32(0)) { $0 |= UInt32(input[index + $1].underlying) << (8 * $1) }
-        }
-        guard try word() == CRC<UInt32>.checksum(content, .v42) else { throw .checksum }
-        guard try word() == UInt32(truncatingIfNeeded: content.count) else { throw .length }
-        return Member(header: header, content: content)
-    }
-
-    private static func content(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> [Byte] {
-        var decompressor = IETF.RFC.`1951`.Decompressor()
+        var decompressor = Decompressor()
         var content: [Byte] = []
-        let piece = room == .max ? input.count : 512
-        while !decompressor.isFinished {
-            guard index < input.endIndex else { throw .truncated }
-            do throws(IETF.RFC.`1951`.Error) {
-                index = try decompressor.update(input[index..<(index + min(piece, input.endIndex - index))], into: &content)
-            } catch {
-                throw .deflate(error)
-            }
-            guard content.count <= room else { throw .oversized(maximum: Cardinal(UInt(room))) }
-        }
-        return content
+        let bound = room == .max ? Cardinal.max : Cardinal(UInt(room + 1))
+        let end = try decompressor.update(input[index...], into: &content, maximum: bound)
+        guard content.count <= room else { throw .oversized(maximum: Cardinal(UInt(room))) }
+        try decompressor.finish()
+        guard let header = decompressor.header else { throw .truncated }
+        index = end
+        return Member(header: header, content: content)
     }
 }

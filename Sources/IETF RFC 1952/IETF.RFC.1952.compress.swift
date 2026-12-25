@@ -1,6 +1,4 @@
-internal import Binary
 public import Byte
-internal import CRC
 public import IETF_RFC_1951
 
 extension IETF.RFC.`1952` {
@@ -18,11 +16,9 @@ extension IETF.RFC.`1952` {
         Output: RangeReplaceableCollection,
         Output.Element == Byte
     {
-        let content = [Byte](input)
-        header.write(level: level, into: &output)
-        IETF.RFC.`1951`.compress(content, into: &output, level: level, window: window)
-        CRC<UInt32>.checksum(content, .v42).bytes(into: &output, endianness: .little)
-        UInt32(truncatingIfNeeded: content.count).bytes(into: &output, endianness: .little)
+        var compressor = Compressor(level: level, window: window, header: header)
+        compressor.update(input, into: &output)
+        compressor.finish(into: &output)
     }
 
     public static func compress<Bytes>(
