@@ -25,8 +25,11 @@ extension IETF.RFC.`1952`.Header.Scan {
 
     private func check(_ byte: Byte) throws(IETF.RFC.`1952`.Error) {
         switch bytes.count {
-        case 1, 2:
-            guard byte == IETF.RFC.`1952`.magic[bytes.endIndex - 1] else { throw .magic }
+        case 1:
+            guard byte == IETF.RFC.`1952`.magic.first else { throw .magic }
+
+        case 2:
+            guard byte == IETF.RFC.`1952`.magic.second else { throw .magic }
 
         case 4:
             guard bytes[2] == IETF.RFC.`1952`.method else { throw .method(bytes[2]) }

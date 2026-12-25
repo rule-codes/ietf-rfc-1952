@@ -4,13 +4,16 @@ internal import IETF_RFC_1951
 
 extension IETF.RFC.`1952` {
 
-    static var magic: [Byte] { [Byte(0x1F), Byte(0x8B)] }
+    @usableFromInline
+    static var magic: (first: Byte, second: Byte) { (Byte(0x1F), Byte(0x8B)) }
 
     static var method: Byte { Byte(8) }
 
+    @inlinable
     public static func recognizes<Bytes>(_ input: Bytes) -> Bool
     where Bytes: Swift::Collection, Bytes.Element == Byte {
-        input.starts(with: magic)
+        var bytes = input.makeIterator()
+        return bytes.next() == magic.first && bytes.next() == magic.second
     }
 
     public static func members<Bytes>(

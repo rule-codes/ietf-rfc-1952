@@ -15,25 +15,31 @@ extension IETF.RFC.`1952`.Header {
         if name != nil { flags |= Flag.name }
         if comment != nil { flags |= Flag.comment }
 
-        var header = IETF.RFC.`1952`.magic
-        header.append(IETF.RFC.`1952`.method)
-        header.append(Byte(flags))
-        (modified ?? 0).bytes(into: &header, endianness: .little)
-        (compression ?? Compression(level)).write(into: &header)
-        system.write(into: &header)
+        let start = output.count
+        output.append(IETF.RFC.`1952`.magic.first)
+        output.append(IETF.RFC.`1952`.magic.second)
+        output.append(IETF.RFC.`1952`.method)
+        output.append(Byte(flags))
+        (modified ?? 0).bytes(into: &output, endianness: .little)
+        (compression ?? Compression(level)).write(into: &output)
+        system.write(into: &output)
         if let extra {
-            UInt16(truncatingIfNeeded: extra.bytes.count).bytes(into: &header, endianness: .little)
-            header.append(contentsOf: extra.bytes)
+            UInt16(truncatingIfNeeded: extra.bytes.count).bytes(into: &output, endianness: .little)
+            output.append(contentsOf: extra.bytes)
         }
-        for text in [name, comment] {
-            guard let text else { continue }
-            header.append(contentsOf: text.bytes)
-            header.append(Byte(0))
+        if let name {
+            output.append(contentsOf: name.bytes)
+            output.append(Byte(0))
+        }
+        if let comment {
+            output.append(contentsOf: comment.bytes)
+            output.append(Byte(0))
         }
         if check == .checked {
-            UInt16(truncatingIfNeeded: CRC<UInt32>.checksum(header, .v42)).bytes(into: &header, endianness: .little)
+            var checksum = CRC<UInt32>(.v42)
+            checksum.take(output.dropFirst(start))
+            UInt16(truncatingIfNeeded: checksum.value).bytes(into: &output, endianness: .little)
         }
-        output.append(contentsOf: header)
     }
 
     init(_ input: ArraySlice<Byte>, at index: inout Int) throws(IETF.RFC.`1952`.Error) {
@@ -55,9 +61,8 @@ extension IETF.RFC.`1952`.Header {
             return text
         }
 
-        for expected in IETF.RFC.`1952`.magic {
-            guard try take(1).first == expected else { throw .magic }
-        }
+        guard try take(1).first == IETF.RFC.`1952`.magic.first else { throw .magic }
+        guard try take(1).first == IETF.RFC.`1952`.magic.second else { throw .magic }
         let form = try take(2)
         let first = form.startIndex
         guard form[first] == IETF.RFC.`1952`.method else { throw .method(form[first]) }

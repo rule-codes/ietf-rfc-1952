@@ -31,6 +31,14 @@ extension `IETF.RFC.1952 Tests` {
         #expect(written.prefix(40) == Fixture.full.prefix(40))
     }
 
+    @Test
+    func `a checked header appended to a filled output is checked from its own start`() throws {
+        let earlier = Gzip.compress(Fixture.text)
+        var output = earlier
+        Gzip.compress(Fixture.text, into: &output, header: Gzip.Header(check: .checked))
+        #expect(try Gzip.member([Byte](output.dropFirst(earlier.count))).member.header.check == .checked)
+    }
+
     @Test(arguments: IETF.RFC.`1951`.Level.allCases)
     func `one member written at each level reads back`(level: IETF.RFC.`1951`.Level) throws {
         let input = [Byte]((0..<5_000).map { Byte(UInt8(truncatingIfNeeded: $0 / 7)) })
