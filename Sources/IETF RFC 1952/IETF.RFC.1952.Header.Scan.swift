@@ -9,7 +9,7 @@ extension IETF.RFC.`1952`.Header {
         private var field = Field.magic
         private var flags: UInt8 = 0
         private var held: [Byte] = []
-        private var checksum = CRC<UInt32>(.v42)
+        private var checksum: CRC<UInt32>? = CRC(.v42)
     }
 }
 
@@ -24,12 +24,26 @@ extension IETF.RFC.`1952`.Header.Scan {
 
     mutating func take<Input>(from rest: inout Input) throws(IETF.RFC.`1952`.Error) -> Bool
     where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
-        while let byte = rest.popFirst() {
-            checksum.update(CollectionOfOne(byte))
+        while true {
+            hold(from: &rest)
+            guard let byte = rest.popFirst() else { return false }
+            checksum?.update(CollectionOfOne(byte))
             guard let next = try next(after: byte) else { return true }
             field = next
         }
-        return false
+    }
+
+    private mutating func hold<Input>(from rest: inout Input)
+    where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
+        let run: Input
+        switch field {
+        case .extra(let length): run = rest.prefix(max(0, Int(length) - held.count - 1))
+        case .name, .comment: run = rest.prefix { $0 != Byte(0) }
+        default: return
+        }
+        held.append(contentsOf: run)
+        checksum?.take(run)
+        rest = rest.dropFirst(run.count)
     }
 
     private mutating func next(after byte: Byte) throws(IETF.RFC.`1952`.Error) -> Field? {
@@ -51,6 +65,7 @@ extension IETF.RFC.`1952`.Header.Scan {
             guard !has(IETF.RFC.`1952`.Header.Flag.reserved) else { throw .flags(byte) }
             header.kind = has(IETF.RFC.`1952`.Header.Flag.text) ? .text : .binary
             header.check = has(IETF.RFC.`1952`.Header.Flag.check) ? .checked : .unchecked
+            if header.check == .unchecked { checksum = nil }
             return .modified(IETF.RFC.`1952`.Number())
 
         case .modified(var number):
@@ -69,29 +84,20 @@ extension IETF.RFC.`1952`.Header.Scan {
         case .extraLength(var number):
             guard let length = number.take(byte) else { return .extraLength(number) }
             header.extra = IETF.RFC.`1952`.Header.Extra([])
-            return length == 0 ? afterExtra : .extra(length: Int(length))
+            return length == 0 ? afterExtra : .extra(length: length)
 
-        case .extra(let length):
+        case .extra:
             held.append(byte)
-            guard held.count == length else { return field }
             header.extra = IETF.RFC.`1952`.Header.Extra(held)
             held = []
             return afterExtra
 
         case .name:
-            guard byte == Byte(0) else {
-                held.append(byte)
-                return field
-            }
             header.name = IETF.RFC.`1952`.Header.Text(held)
             held = []
             return afterName
 
         case .comment:
-            guard byte == Byte(0) else {
-                held.append(byte)
-                return field
-            }
             header.comment = IETF.RFC.`1952`.Header.Text(held)
             return afterComment
 
@@ -115,7 +121,7 @@ extension IETF.RFC.`1952`.Header.Scan {
     }
 
     private var afterComment: Field? {
-        guard has(IETF.RFC.`1952`.Header.Flag.check) else { return nil }
+        guard let checksum else { return nil }
         return .check(IETF.RFC.`1952`.Number(), computed: UInt16(truncatingIfNeeded: checksum.value))
     }
 }

@@ -18,7 +18,7 @@ extension IETF.RFC.`1952`.Header.Scan {
 
         case extraLength(IETF.RFC.`1952`.Number<UInt16>)
 
-        case extra(length: Int)
+        case extra(length: UInt16)
 
         case name
 
