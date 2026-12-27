@@ -169,6 +169,19 @@ extension `IETF.RFC.1952 Tests` {
         #expect(try Gzip.member(written).member == Gzip.Member(header: header, content: Fixture.text))
     }
 
+    @Test(arguments: [1, 0xFF, 0x100, 0x0102_0304, 0x8000_0000, .max - 1, .max] as [UInt32])
+    func `a time is read as it was written`(modified: UInt32) throws {
+        let header = Gzip.Header(modified: modified)
+        #expect(try Gzip.member(Gzip.compress(Fixture.text, header: header)).member.header.modified == modified)
+    }
+
+    @Test(arguments: [1, 2, 255, 256, 257, 65_534])
+    func `an extra field is read at its length`(count: Int) throws {
+        let extra = Gzip.Header.Extra((0..<count).map { Byte(UInt8(truncatingIfNeeded: $0)) })
+        let header = Gzip.Header(extra: extra, check: .checked)
+        #expect(try Gzip.member(Gzip.compress(Fixture.text, header: header)).member.header.extra == extra)
+    }
+
     @Test
     func `an extra field of the greatest length is read before the name after it`() throws {
         let header = Gzip.Header(
