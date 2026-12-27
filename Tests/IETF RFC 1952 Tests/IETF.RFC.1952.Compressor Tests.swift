@@ -51,4 +51,23 @@ private typealias Gzip = IETF.RFC.`1952`
         #expect(total == 64 << 20)
         #expect(largest <= 65_536)
     }
+
+    @Test
+    func `a flush before any content writes the header, and only once`() throws {
+        var compressor = Gzip.Compressor(level: .best)
+        var written: [Byte] = []
+        compressor.flush(into: &written)
+        #expect(written.prefix(10) == [Byte](bitPatterns: [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 2, 255] as [UInt8])[...])
+        compressor.update(Fixture.text, into: &written)
+        compressor.finish(into: &written)
+        #expect(try Gzip.decompress(written) == Fixture.text)
+    }
+
+    @Test
+    func `a member finished without content is an empty one`() throws {
+        let header = Gzip.Header(compression: .unstated, name: Gzip.Header.Text([Byte(0x61)]))
+        var written: [Byte] = []
+        Gzip.Compressor(header: header).finish(into: &written)
+        #expect(try Gzip.members(written) == [Gzip.Member(header: header, content: [])])
+    }
 }

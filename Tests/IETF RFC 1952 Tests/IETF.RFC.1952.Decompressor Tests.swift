@@ -115,4 +115,35 @@ private typealias Gzip = IETF.RFC.`1952`
         #expect(throws: Gzip.Error.trailing) { try decompressor.finish() }
         #expect(throws: Gzip.Error.trailing) { try decompressor.update([Byte(0)], into: &output) }
     }
+
+    @Test
+    func `content that is no DEFLATE is refused, and stays refused`() {
+        let file = Fixture.empty.prefix(10) + [Byte(0x07)]
+        let error = Gzip.Error.deflate(.invalidBlockType(Byte(3)))
+        var decompressor = Gzip.Decompressor()
+        var output: [Byte] = []
+        #expect(throws: error) { try decompressor.update(file, into: &output) }
+        #expect(throws: error) { try decompressor.update(Fixture.tool, into: &output) }
+        #expect(throws: error) { try decompressor.finish() }
+        #expect(output.isEmpty && !decompressor.isFinished)
+    }
+
+    @Test
+    func `an unknown method is refused at its own byte`() {
+        var decompressor = Gzip.Decompressor()
+        var output: [Byte] = []
+        #expect(throws: Gzip.Error.method(Byte(7))) {
+            try decompressor.update([Byte(0x1F), Byte(0x8B), Byte(7)], into: &output)
+        }
+    }
+
+    @Test
+    func `a second member cut after its first two bytes is truncated`() throws {
+        var decompressor = Gzip.Decompressor()
+        var output: [Byte] = []
+        try decompressor.update(Fixture.tool, into: &output)
+        try decompressor.update(Fixture.tool.prefix(2), into: &output)
+        #expect(throws: Gzip.Error.truncated) { try decompressor.finish() }
+        #expect(output == Fixture.text)
+    }
 }

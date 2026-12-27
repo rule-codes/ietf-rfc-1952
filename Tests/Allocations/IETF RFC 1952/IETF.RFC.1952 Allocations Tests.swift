@@ -29,7 +29,7 @@
 
         @Test
         func `decompress`() {
-            Self.record("IETF.RFC.`1952`.decompress(_:into:maximum:)", expected: 7) {
+            Self.record("IETF.RFC.`1952`.decompress(_:into:maximum:)", expected: 4) {
                 var output: [Byte] = []
                 do throws(IETF.RFC.`1952`.Error) {
                     try IETF.RFC.`1952`.decompress(Self.gzipped, into: &output)
@@ -38,7 +38,7 @@
                 }
                 Benchmark.consume(output)
             }
-            Self.record("IETF.RFC.`1952`.member(from:maximum:)", expected: 5) {
+            Self.record("IETF.RFC.`1952`.member(from:maximum:)", expected: 2) {
                 var input = Self.gzipped[...]
                 do throws(IETF.RFC.`1952`.Error) {
                     Benchmark.consume(try IETF.RFC.`1952`.member(from: &input))

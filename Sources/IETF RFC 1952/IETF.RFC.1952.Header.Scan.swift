@@ -1,86 +1,121 @@
 internal import Byte
+internal import CRC
 
 extension IETF.RFC.`1952`.Header {
 
     struct Scan: Sendable {
 
-        private(set) var bytes: [Byte] = []
-        private var field = Field.fixed
+        private(set) var header = IETF.RFC.`1952`.Header()
+        private var field = Field.magic
+        private var flags: UInt8 = 0
+        private var held: [Byte] = []
+        private var checksum = CRC<UInt32>(.v42)
     }
 }
 
 extension IETF.RFC.`1952`.Header.Scan {
 
+    var isRecognized: Bool {
+        switch field {
+        case .magic, .magicEnd: false
+        default: true
+        }
+    }
+
     mutating func take<Input>(from rest: inout Input) throws(IETF.RFC.`1952`.Error) -> Bool
     where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
-        while field != .whole, let byte = rest.first {
-            rest = rest.dropFirst()
-            if bytes.isEmpty { bytes.reserveCapacity(10) }
-            bytes.append(byte)
-            try check(byte)
-            advance(past: byte)
+        while let byte = rest.popFirst() {
+            checksum.update(CollectionOfOne(byte))
+            guard let next = try next(after: byte) else { return true }
+            field = next
         }
-        return field == .whole
+        return false
     }
 
-    private func check(_ byte: Byte) throws(IETF.RFC.`1952`.Error) {
-        switch bytes.count {
-        case 1:
-            guard byte == IETF.RFC.`1952`.magic.first else { throw .magic }
-
-        case 2:
-            guard byte == IETF.RFC.`1952`.magic.second else { throw .magic }
-
-        case 4:
-            guard bytes[2] == IETF.RFC.`1952`.method else { throw .method(bytes[2]) }
-            guard byte.underlying & IETF.RFC.`1952`.Header.Flag.reserved == 0 else { throw .flags(byte) }
-
-        default:
-            break
-        }
-    }
-
-    private mutating func advance(past byte: Byte) {
+    private mutating func next(after byte: Byte) throws(IETF.RFC.`1952`.Error) -> Field? {
         switch field {
-        case .fixed:
-            guard bytes.count == 10 else { return }
-            field = has(IETF.RFC.`1952`.Header.Flag.extra) ? .extraLength(end: 12) : afterExtra
+        case .magic:
+            guard byte == IETF.RFC.`1952`.magic.first else { throw .magic }
+            return .magicEnd
 
-        case .extraLength(let end):
-            guard bytes.count == end else { return }
-            let length = Int(bytes[end - 2].underlying) | Int(bytes[end - 1].underlying) << 8
-            field = length == 0 ? afterExtra : .extra(end: end + length)
+        case .magicEnd:
+            guard byte == IETF.RFC.`1952`.magic.second else { throw .magic }
+            return .method
 
-        case .extra(let end):
-            if bytes.count == end { field = afterExtra }
+        case .method:
+            guard byte == IETF.RFC.`1952`.method else { throw .method(byte) }
+            return .flags
+
+        case .flags:
+            flags = byte.underlying
+            guard !has(IETF.RFC.`1952`.Header.Flag.reserved) else { throw .flags(byte) }
+            header.kind = has(IETF.RFC.`1952`.Header.Flag.text) ? .text : .binary
+            header.check = has(IETF.RFC.`1952`.Header.Flag.check) ? .checked : .unchecked
+            return .modified(IETF.RFC.`1952`.Number())
+
+        case .modified(var number):
+            guard let time = number.take(byte) else { return .modified(number) }
+            header.modified = time == 0 ? nil : time
+            return .compression
+
+        case .compression:
+            header.compression = IETF.RFC.`1952`.Header.Compression(rawValue: byte)
+            return .system
+
+        case .system:
+            header.system = IETF.RFC.`1952`.Header.System(rawValue: byte)
+            return has(IETF.RFC.`1952`.Header.Flag.extra) ? .extraLength(IETF.RFC.`1952`.Number()) : afterExtra
+
+        case .extraLength(var number):
+            guard let length = number.take(byte) else { return .extraLength(number) }
+            header.extra = IETF.RFC.`1952`.Header.Extra([])
+            return length == 0 ? afterExtra : .extra(length: Int(length))
+
+        case .extra(let length):
+            held.append(byte)
+            guard held.count == length else { return field }
+            header.extra = IETF.RFC.`1952`.Header.Extra(held)
+            held = []
+            return afterExtra
 
         case .name:
-            if byte == Byte(0) { field = afterName }
+            guard byte == Byte(0) else {
+                held.append(byte)
+                return field
+            }
+            header.name = IETF.RFC.`1952`.Header.Text(held)
+            held = []
+            return afterName
 
         case .comment:
-            if byte == Byte(0) { field = afterComment }
+            guard byte == Byte(0) else {
+                held.append(byte)
+                return field
+            }
+            header.comment = IETF.RFC.`1952`.Header.Text(held)
+            return afterComment
 
-        case .check(let end):
-            if bytes.count == end { field = .whole }
-
-        case .whole:
-            break
+        case .check(var number, let computed):
+            guard let stated = number.take(byte) else { return .check(number, computed: computed) }
+            guard stated == computed else { throw .headerChecksum }
+            return nil
         }
     }
 
     private func has(_ flag: UInt8) -> Bool {
-        bytes[3].underlying & flag != 0
+        flags & flag != 0
     }
 
-    private var afterExtra: Field {
+    private var afterExtra: Field? {
         has(IETF.RFC.`1952`.Header.Flag.name) ? .name : afterName
     }
 
-    private var afterName: Field {
+    private var afterName: Field? {
         has(IETF.RFC.`1952`.Header.Flag.comment) ? .comment : afterComment
     }
 
-    private var afterComment: Field {
-        has(IETF.RFC.`1952`.Header.Flag.check) ? .check(end: bytes.count + 2) : .whole
+    private var afterComment: Field? {
+        guard has(IETF.RFC.`1952`.Header.Flag.check) else { return nil }
+        return .check(IETF.RFC.`1952`.Number(), computed: UInt16(truncatingIfNeeded: checksum.value))
     }
 }

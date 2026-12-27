@@ -1,19 +1,29 @@
 extension IETF.RFC.`1952`.Header.Scan {
 
-    enum Field: Hashable, Sendable {
+    enum Field: Sendable {
 
-        case fixed
+        case magic
 
-        case extraLength(end: Int)
+        case magicEnd
 
-        case extra(end: Int)
+        case method
+
+        case flags
+
+        case modified(IETF.RFC.`1952`.Number<UInt32>)
+
+        case compression
+
+        case system
+
+        case extraLength(IETF.RFC.`1952`.Number<UInt16>)
+
+        case extra(length: Int)
 
         case name
 
         case comment
 
-        case check(end: Int)
-
-        case whole
+        case check(IETF.RFC.`1952`.Number<UInt16>, computed: UInt16)
     }
 }

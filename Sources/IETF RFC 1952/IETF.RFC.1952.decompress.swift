@@ -20,22 +20,13 @@ extension IETF.RFC.`1952` {
         _ input: Bytes,
         maximum: Cardinal = .max
     ) throws(Error) -> [Member] where Bytes: Swift::Collection, Bytes.Element == Byte {
-        let input = [Byte](input)[...]
+        var rest = ArraySlice(input)
+        var room = UInt(maximum)
         var members: [Member] = []
-        var index = 0
-        var left = Int(clamping: maximum)
         repeat {
-            guard members.isEmpty || recognizes(input[index...]) else { throw .trailing }
-            let member: Member
-            do throws(Error) {
-                member = try Self.member(input, at: &index, room: left)
-            } catch {
-                if case .oversized = error { throw .oversized(maximum: maximum) }
-                throw error
-            }
-            left -= member.content.count
-            members.append(member)
-        } while index < input.endIndex
+            guard members.isEmpty || recognizes(rest) else { throw .trailing }
+            members.append(try member(from: &rest, room: &room, maximum: maximum))
+        } while !rest.isEmpty
         return members
     }
 
@@ -43,7 +34,7 @@ extension IETF.RFC.`1952` {
         _ input: Bytes,
         maximum: Cardinal = .max
     ) throws(Error) -> (member: Member, rest: [Byte]) where Bytes: Swift::Collection, Bytes.Element == Byte {
-        var rest = [Byte](input)[...]
+        var rest = ArraySlice(input)
         let member = try member(from: &rest, maximum: maximum)
         return (member, [Byte](rest))
     }
@@ -52,15 +43,11 @@ extension IETF.RFC.`1952` {
         from input: inout ArraySlice<Byte>,
         maximum: Cardinal = .max
     ) throws(Error) -> Member {
-        var index = input.startIndex
-        do throws(Error) {
-            let member = try member(input, at: &index, room: Int(clamping: maximum))
-            input = input[index...]
-            return member
-        } catch {
-            if case .oversized = error { throw .oversized(maximum: maximum) }
-            throw error
-        }
+        var rest = input
+        var room = UInt(maximum)
+        let member = try member(from: &rest, room: &room, maximum: maximum)
+        input = rest
+        return member
     }
 
     public static func decompress<Input, Output>(
@@ -88,15 +75,18 @@ extension IETF.RFC.`1952` {
         return output
     }
 
-    private static func member(_ input: ArraySlice<Byte>, at index: inout Int, room: Int) throws(Error) -> Member {
+    private static func member(
+        from rest: inout ArraySlice<Byte>,
+        room: inout UInt,
+        maximum: Cardinal
+    ) throws(Error) -> Member {
         var decompressor = Decompressor()
         var content: [Byte] = []
-        let bound = room == .max ? Cardinal.max : Cardinal(UInt(room + 1))
-        let end = try decompressor.update(input[index...], into: &content, maximum: bound)
-        guard content.count <= room else { throw .oversized(maximum: Cardinal(UInt(room))) }
-        try decompressor.finish()
-        guard let header = decompressor.header else { throw .truncated }
-        index = end
+        try decompressor.take(from: &rest, into: &content, maximum: room < .max ? Cardinal(room + 1) : .max)
+        let count = UInt(content.count)
+        guard count <= room else { throw .oversized(maximum: maximum) }
+        guard decompressor.isFinished, let header = decompressor.header else { throw .truncated }
+        room -= count
         return Member(header: header, content: content)
     }
 }

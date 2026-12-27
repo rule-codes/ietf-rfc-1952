@@ -161,6 +161,64 @@ extension `IETF.RFC.1952 Tests` {
         #expect(Gzip.Header.Extra([Byte](repeating: Byte(1), count: 65_535)) != nil)
     }
 
+    @Test
+    func `an extra field without bytes is written and read as one`() throws {
+        let header = Gzip.Header(modified: 7, compression: .best, system: .unix, extra: Gzip.Header.Extra([]))
+        let written = Gzip.compress(Fixture.text, header: header)
+        #expect(written.prefix(12) == [Byte](bitPatterns: [0x1F, 0x8B, 8, 4, 7, 0, 0, 0, 2, 3, 0, 0] as [UInt8])[...])
+        #expect(try Gzip.member(written).member == Gzip.Member(header: header, content: Fixture.text))
+    }
+
+    @Test
+    func `an extra field of the greatest length is read before the name after it`() throws {
+        let header = Gzip.Header(
+            compression: .unstated,
+            extra: Gzip.Header.Extra([Byte](repeating: Byte(0), count: 65_535)),
+            name: Gzip.Header.Text([Byte(0x61)]),
+            check: .checked
+        )
+        #expect(try Gzip.member(Gzip.compress(Fixture.text, header: header)).member.header == header)
+    }
+
+    @Test(arguments: [(.none, 4), (.fast, 4), (.balanced, 0), (.best, 2)] as [(IETF.RFC.`1951`.Level, UInt8)])
+    func `a header states how hard the member was compressed`(level: IETF.RFC.`1951`.Level, stated: UInt8) {
+        let written = Gzip.compress(Fixture.text, level: level)
+        #expect(written.prefix(10) == [Byte](bitPatterns: [0x1F, 0x8B, 8, 0, 0, 0, 0, 0, stated, 255])[...])
+    }
+
+    @Test
+    func `content that is not stored in one piece gives the same file`() throws {
+        let scattered = (0..<Fixture.text.count).lazy.map { Fixture.text[$0] }
+        let written = Gzip.compress(scattered)
+        #expect(written == Gzip.compress(Fixture.text))
+        #expect(try Gzip.decompress(written.lazy.map { $0 }) == Fixture.text)
+    }
+
+    @Test(arguments: [24, UInt(Int.max), UInt.max - 1, UInt.max])
+    func `a member is read under each bound that holds its content`(maximum: UInt) throws {
+        #expect(try Gzip.decompress(Fixture.tool, maximum: Cardinal(maximum)) == Fixture.text)
+    }
+
+    @Test
+    func `each error says what is wrong`() {
+        let descriptions: [(Gzip.Error, String)] = [
+            (.magic, "Input is no gzip member"),
+            (.method(Byte(7)), "Unknown compression method: \(Byte(7)) (expected 8 for DEFLATE)"),
+            (.flags(Byte(0x3F)), "Reserved flags are set: \(Byte(0x3F))"),
+            (.headerChecksum, "Header checksum does not match"),
+            (.checksum, "CRC-32 does not match the content"),
+            (.length, "Length does not match the content"),
+            (.truncated, "Input ends before the member does"),
+            (.trailing, "Input goes on after the last member"),
+            (.oversized(maximum: 23), "Content is longer than 23 bytes"),
+            (
+                .deflate(.invalidBlockType(Byte(3))),
+                "DEFLATE error: \(IETF.RFC.`1951`.Error.invalidBlockType(Byte(3)))"
+            ),
+        ]
+        for (error, description) in descriptions { #expect(error.description == description) }
+    }
+
     #if os(Linux) || os(macOS)
         @Test(arguments: IETF.RFC.`1951`.Level.allCases)
         func `gzip -t reads what the package writes`(level: IETF.RFC.`1951`.Level) throws {

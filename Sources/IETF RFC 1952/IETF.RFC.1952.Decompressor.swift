@@ -1,4 +1,3 @@
-internal import Binary
 public import Byte
 internal import CRC
 public import Cardinal
@@ -26,9 +25,9 @@ extension IETF.RFC.`1952`.Decompressor {
 
         case content(IETF.RFC.`1951`.Decompressor)
 
-        case checksum([Byte])
+        case checksum(IETF.RFC.`1952`.Number<UInt32>)
 
-        case length([Byte])
+        case length(IETF.RFC.`1952`.Number<UInt32>)
 
         case ended
 
@@ -74,6 +73,22 @@ extension IETF.RFC.`1952`.Decompressor {
         Output.Element == Byte
     {
         var rest = input[input.startIndex...]
+        try take(from: &rest, into: &output, maximum: maximum)
+        return rest.startIndex
+    }
+
+    mutating func take<Input, Output>(
+        from rest: inout Input,
+        into output: inout Output,
+        maximum: Cardinal
+    ) throws(IETF.RFC.`1952`.Error)
+    where
+        Input: Swift::Collection,
+        Input.SubSequence == Input,
+        Input.Element == Byte,
+        Output: RangeReplaceableCollection,
+        Output.Element == Byte
+    {
         if case .ended = step, rest.first == IETF.RFC.`1952`.magic.first {
             startMember()
         }
@@ -83,14 +98,13 @@ extension IETF.RFC.`1952`.Decompressor {
             step = .failed(error)
             throw error
         }
-        return rest.startIndex
     }
 
     public func finish() throws(IETF.RFC.`1952`.Error) {
         switch step {
         case .ended: return
         case .failed(let error): throw error
-        case .header(let scan): throw isFirst || scan.bytes.count >= 2 ? .truncated : .trailing
+        case .header(let scan): throw isFirst || scan.isRecognized ? .truncated : .trailing
         case .content, .checksum, .length: throw .truncated
         }
     }
@@ -128,32 +142,31 @@ extension IETF.RFC.`1952`.Decompressor {
                 step = .header(scan)
                 return false
             }
-            var index = 0
-            header = try IETF.RFC.`1952`.Header(scan.bytes[...], at: &index)
+            header = scan.header
             step = .content(IETF.RFC.`1951`.Decompressor())
 
         case .content(var inflate):
-            step = .checksum([])
+            step = .checksum(IETF.RFC.`1952`.Number())
             try read(&inflate, from: &rest, into: &output, maximum: maximum)
             guard inflate.isFinished else {
                 step = .content(inflate)
                 return false
             }
 
-        case .checksum(var held):
-            guard take(from: &rest, into: &held) else {
-                step = .checksum(held)
+        case .checksum(var number):
+            guard let stated = number.take(from: &rest) else {
+                step = .checksum(number)
                 return false
             }
-            guard UInt32(bytes: held, endianness: .little) == checksum.value else { throw .checksum }
-            step = .length([])
+            guard stated == checksum.value else { throw .checksum }
+            step = .length(IETF.RFC.`1952`.Number())
 
-        case .length(var held):
-            guard take(from: &rest, into: &held) else {
-                step = .length(held)
+        case .length(var number):
+            guard let stated = number.take(from: &rest) else {
+                step = .length(number)
                 return false
             }
-            guard UInt32(bytes: held, endianness: .little) == count else { throw .length }
+            guard stated == count else { throw .length }
             step = .ended
 
         case .ended:
@@ -184,16 +197,8 @@ extension IETF.RFC.`1952`.Decompressor {
         } catch {
             throw .deflate(error)
         }
-        let handed = output[output.index(output.startIndex, offsetBy: known)...]
+        let handed = output.dropFirst(known)
         checksum.take(handed)
         count &+= UInt32(truncatingIfNeeded: handed.count)
-    }
-
-    private func take<Input>(from rest: inout Input, into held: inout [Byte]) -> Bool
-    where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
-        let piece = rest.prefix(4 - held.count)
-        held.append(contentsOf: piece)
-        rest = rest[piece.endIndex...]
-        return held.count == 4
     }
 }
