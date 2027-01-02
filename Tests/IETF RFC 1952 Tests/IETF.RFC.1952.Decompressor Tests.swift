@@ -41,6 +41,27 @@ private typealias Gzip = IETF.RFC.`1952`
         #expect(try Self.drained(file.indices.map { file[$0...$0] }, maximum: maximum) == whole)
     }
 
+    @Test
+    func `a collection without contiguous storage reads long header fields`() throws {
+        let header = Gzip.Header(
+            modified: 1,
+            kind: .text,
+            extra: Gzip.Header.Extra([Byte](repeating: Byte(7), count: 200)),
+            name: Gzip.Header.Text([Byte](repeating: Byte(0x61), count: 150)),
+            comment: Gzip.Header.Text([Byte](repeating: Byte(0x62), count: 65)),
+            check: .checked
+        )
+        let file = Gzip.compress(Fixture.text, header: header)
+        var decompressor = Gzip.Decompressor()
+        var output: [Byte] = []
+        try decompressor.update(file.lazy.map { $0 }, into: &output)
+        try decompressor.finish()
+        #expect(output == Fixture.text)
+        #expect(decompressor.header?.extra == header.extra)
+        #expect(decompressor.header?.name == header.name)
+        #expect(decompressor.header?.comment == header.comment)
+    }
+
     @Test(arguments: [Fixture.full, Fixture.tool])
     func `a stream cut short at any byte is truncated`(file: [Byte]) throws {
         for length in 0..<file.count {

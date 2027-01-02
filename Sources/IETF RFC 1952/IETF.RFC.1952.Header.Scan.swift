@@ -24,26 +24,45 @@ extension IETF.RFC.`1952`.Header.Scan {
 
     mutating func take<Input>(from rest: inout Input) throws(IETF.RFC.`1952`.Error) -> Bool
     where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
+        var failure: IETF.RFC.`1952`.Error?
+        let isWhole = unsafe rest.read { bytes in
+            do throws(IETF.RFC.`1952`.Error) {
+                return unsafe try take(bytes)
+            } catch {
+                failure = error
+                return (0, true)
+            }
+        }
+        if let failure { throw failure }
+        return isWhole
+    }
+
+    private mutating func take(
+        _ bytes: UnsafeBufferPointer<Byte>
+    ) throws(IETF.RFC.`1952`.Error) -> (count: Int, isDone: Bool) {
+        var count = 0
         while true {
-            hold(from: &rest)
-            guard let byte = rest.popFirst() else { return false }
+            count += unsafe hold(from: UnsafeBufferPointer(rebasing: bytes[count...]))
+            guard count < bytes.count else { return (count, false) }
+            let byte = unsafe bytes[count]
+            count += 1
             checksum?.update(CollectionOfOne(byte))
-            guard let next = try next(after: byte) else { return true }
+            guard let next = try next(after: byte) else { return (count, true) }
             field = next
         }
     }
 
-    private mutating func hold<Input>(from rest: inout Input)
-    where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
-        let run: Input
+    private mutating func hold(from bytes: UnsafeBufferPointer<Byte>) -> Int {
+        let length: Int
         switch field {
-        case .extra(let length): run = rest.prefix(max(0, Int(length) - held.count - 1))
-        case .name, .comment: run = rest.prefix { $0 != Byte(0) }
-        default: return
+        case .extra(let stated): length = min(bytes.count, max(0, Int(stated) - held.count - 1))
+        case .name, .comment: length = unsafe bytes.firstIndex(of: Byte(0)) ?? bytes.count
+        default: return 0
         }
-        held.append(contentsOf: run)
-        checksum?.take(run)
-        rest = rest.dropFirst(run.count)
+        let run = unsafe UnsafeBufferPointer(rebasing: bytes[..<length])
+        unsafe held.append(contentsOf: run)
+        unsafe checksum?.take(run)
+        return length
     }
 
     private mutating func next(after byte: Byte) throws(IETF.RFC.`1952`.Error) -> Field? {

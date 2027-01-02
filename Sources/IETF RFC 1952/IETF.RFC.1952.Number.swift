@@ -19,9 +19,15 @@ extension IETF.RFC.`1952`.Number {
 
     mutating func take<Input>(from rest: inout Input) -> Value?
     where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
-        while let byte = rest.popFirst() {
-            if let whole = take(byte) { return whole }
+        var whole: Value?
+        _ = unsafe rest.read { bytes in
+            var count = 0
+            while whole == nil, count < bytes.count {
+                whole = unsafe take(bytes[count])
+                count += 1
+            }
+            return (count, whole != nil)
         }
-        return nil
+        return whole
     }
 }

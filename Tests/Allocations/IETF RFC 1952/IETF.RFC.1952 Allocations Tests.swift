@@ -4,8 +4,16 @@
     import IETF_RFC_1952
     import Testing
 
+    struct Scattered: Swift::Collection {
+        let base: [Byte]
+        var startIndex: Int { base.startIndex }
+        var endIndex: Int { base.endIndex }
+        func index(after index: Int) -> Int { index + 1 }
+        subscript(index: Int) -> Byte { base[index] }
+    }
+
     extension Allocations {
-        static let text: [Byte] = Swift.Array("hello, hello, hello".utf8).map { Byte($0) }
+        static let text: [Byte] = [Byte](utf8: "hello, hello, hello")
         static let gzipped: [Byte] = IETF.RFC.`1952`.compress(text)
 
         @Test
@@ -45,6 +53,34 @@
                 } catch {
                     Benchmark.consume(error)
                 }
+            }
+        }
+
+        @Test
+        func `decompress a piece`() {
+            Self.record("IETF.RFC.`1952`.Decompressor.update(_:into:maximum:)", expected: 2) {
+                var decompressor = IETF.RFC.`1952`.Decompressor()
+                var output: [Byte] = []
+                output.reserveCapacity(Self.text.count)
+                do throws(IETF.RFC.`1952`.Error) {
+                    unsafe try Self.gzipped.withUnsafeBufferPointer { buffer throws(IETF.RFC.`1952`.Error) in
+                        _ = unsafe try decompressor.update(buffer, into: &output, maximum: .max)
+                    }
+                } catch {
+                    Benchmark.consume(error)
+                }
+                Benchmark.consume(output)
+            }
+            Self.record("IETF.RFC.`1952`.Decompressor.update(_:into:)", expected: 6) {
+                var decompressor = IETF.RFC.`1952`.Decompressor()
+                var output: [Byte] = []
+                output.reserveCapacity(Self.text.count)
+                do throws(IETF.RFC.`1952`.Error) {
+                    _ = try decompressor.update(Scattered(base: Self.gzipped), into: &output)
+                } catch {
+                    Benchmark.consume(error)
+                }
+                Benchmark.consume(output)
             }
         }
     }
