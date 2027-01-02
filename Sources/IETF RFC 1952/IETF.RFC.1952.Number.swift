@@ -17,8 +17,7 @@ extension IETF.RFC.`1952`.Number {
         return shift == Value.bitWidth ? value : nil
     }
 
-    mutating func take<Input>(from rest: inout Input) -> Value?
-    where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
+    mutating func take(from rest: inout Slice<UnsafeBufferPointer<Byte>>) -> Value? {
         var whole: Value?
         _ = unsafe rest.read { bytes in
             var count = 0

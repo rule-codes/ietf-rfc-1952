@@ -2,6 +2,7 @@ internal import Binary
 public import Byte
 internal import CRC
 public import IETF_RFC_1951
+internal import Standard_Library_Extensions
 
 extension IETF.RFC.`1952` {
 
@@ -35,9 +36,11 @@ extension IETF.RFC.`1952`.Compressor {
         Output.Element == Byte
     {
         writeHeader(into: &output)
-        checksum.take(input)
-        count &+= UInt32(truncatingIfNeeded: input.count)
-        deflate.update(input, into: &output)
+        unsafe input.withUnsafeBufferPointer { bytes in
+            unsafe checksum.update(bytes)
+            count &+= UInt32(truncatingIfNeeded: bytes.count)
+            unsafe deflate.update(bytes, into: &output)
+        }
     }
 
     public mutating func flush<Output>(into output: inout Output)

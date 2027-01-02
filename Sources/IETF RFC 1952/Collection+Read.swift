@@ -1,15 +1,13 @@
 internal import Byte
 
-extension Swift.Collection where Element == Byte, SubSequence == Self {
+extension Swift.Slice<UnsafeBufferPointer<Byte>> {
 
     mutating func read(
         until body: (UnsafeBufferPointer<Byte>) -> (count: Int, isDone: Bool)
     ) -> Bool {
-        while !isEmpty {
-            let step =
-                withContiguousStorageIfAvailable(body)
-                ?? [Byte](prefix(64)).withUnsafeBufferPointer(body)
-            self = dropFirst(step.count)
+        while unsafe !isEmpty {
+            let step = unsafe body(UnsafeBufferPointer(rebasing: self))
+            unsafe self = self.dropFirst(step.count)
             if step.isDone { return true }
         }
         return false

@@ -2,6 +2,7 @@ public import Byte
 internal import CRC
 public import Cardinal
 public import IETF_RFC_1951
+internal import Standard_Library_Extensions
 
 extension IETF.RFC.`1952` {
 
@@ -72,28 +73,28 @@ extension IETF.RFC.`1952`.Decompressor {
         Output: RangeReplaceableCollection,
         Output.Element == Byte
     {
-        var rest = input[input.startIndex...]
-        try take(from: &rest, into: &output, maximum: maximum)
-        return rest.startIndex
+        let used = try unsafe input.withUnsafeBufferPointer { bytes throws(IETF.RFC.`1952`.Error) in
+            var rest = unsafe bytes[...]
+            try unsafe take(from: &rest, into: &output, maximum: maximum)
+            return unsafe rest.startIndex
+        }
+        return input.index(input.startIndex, offsetBy: used)
     }
 
-    mutating func take<Input, Output>(
-        from rest: inout Input,
+    mutating func take<Output>(
+        from rest: inout Slice<UnsafeBufferPointer<Byte>>,
         into output: inout Output,
         maximum: Cardinal
     ) throws(IETF.RFC.`1952`.Error)
     where
-        Input: Swift::Collection,
-        Input.SubSequence == Input,
-        Input.Element == Byte,
         Output: RangeReplaceableCollection,
         Output.Element == Byte
     {
-        if case .ended = step, rest.first == IETF.RFC.`1952`.magic.first {
+        if case .ended = step, unsafe rest.first == IETF.RFC.`1952`.magic.first {
             startMember()
         }
         do throws(IETF.RFC.`1952`.Error) {
-            while try advance(&rest, into: &output, maximum: maximum) {}
+            while try unsafe advance(&rest, into: &output, maximum: maximum) {}
         } catch {
             step = .failed(error)
             throw error
@@ -117,15 +118,12 @@ extension IETF.RFC.`1952`.Decompressor {
         isFirst = false
     }
 
-    private mutating func advance<Input, Output>(
-        _ rest: inout Input,
+    private mutating func advance<Output>(
+        _ rest: inout Slice<UnsafeBufferPointer<Byte>>,
         into output: inout Output,
         maximum: Cardinal
     ) throws(IETF.RFC.`1952`.Error) -> Bool
     where
-        Input: Swift::Collection,
-        Input.SubSequence == Input,
-        Input.Element == Byte,
         Output: RangeReplaceableCollection,
         Output.Element == Byte
     {
@@ -133,7 +131,7 @@ extension IETF.RFC.`1952`.Decompressor {
         case .header(var scan):
             let isWhole: Bool
             do throws(IETF.RFC.`1952`.Error) {
-                isWhole = try scan.take(from: &rest)
+                isWhole = try unsafe scan.take(from: &rest)
             } catch {
                 if case .magic = error, !isFirst { throw .trailing }
                 throw error
@@ -147,14 +145,14 @@ extension IETF.RFC.`1952`.Decompressor {
 
         case .content(var inflate):
             step = .checksum(IETF.RFC.`1952`.Number())
-            try read(&inflate, from: &rest, into: &output, maximum: maximum)
+            try unsafe read(&inflate, from: &rest, into: &output, maximum: maximum)
             guard inflate.isFinished else {
                 step = .content(inflate)
                 return false
             }
 
         case .checksum(var number):
-            guard let stated = number.take(from: &rest) else {
+            guard let stated = unsafe number.take(from: &rest) else {
                 step = .checksum(number)
                 return false
             }
@@ -162,7 +160,7 @@ extension IETF.RFC.`1952`.Decompressor {
             step = .length(IETF.RFC.`1952`.Number())
 
         case .length(var number):
-            guard let stated = number.take(from: &rest) else {
+            guard let stated = unsafe number.take(from: &rest) else {
                 step = .length(number)
                 return false
             }
@@ -178,27 +176,25 @@ extension IETF.RFC.`1952`.Decompressor {
         return true
     }
 
-    private mutating func read<Input, Output>(
+    private mutating func read<Output>(
         _ inflate: inout IETF.RFC.`1951`.Decompressor,
-        from rest: inout Input,
+        from rest: inout Slice<UnsafeBufferPointer<Byte>>,
         into output: inout Output,
         maximum: Cardinal
     ) throws(IETF.RFC.`1952`.Error)
     where
-        Input: Swift::Collection,
-        Input.SubSequence == Input,
-        Input.Element == Byte,
         Output: RangeReplaceableCollection,
         Output.Element == Byte
     {
-        let known = output.count
         do throws(IETF.RFC.`1951`.Error) {
-            rest = rest[try inflate.update(rest, into: &output, maximum: maximum)...]
+            let used = try unsafe inflate.update(UnsafeBufferPointer(rebasing: rest), maximum: maximum) { bytes in
+                unsafe checksum.update(bytes)
+                count &+= UInt32(truncatingIfNeeded: bytes.count)
+                unsafe output.append(contentsOf: bytes)
+            }
+            unsafe rest = rest.dropFirst(Int(clamping: used))
         } catch {
             throw .deflate(error)
         }
-        let handed = output.dropFirst(known)
-        checksum.take(handed)
-        count &+= UInt32(truncatingIfNeeded: handed.count)
     }
 }

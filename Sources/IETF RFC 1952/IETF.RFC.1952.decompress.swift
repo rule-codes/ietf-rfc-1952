@@ -1,6 +1,7 @@
 public import Byte
 public import Cardinal
 internal import IETF_RFC_1951
+internal import Standard_Library_Extensions
 
 extension IETF.RFC.`1952` {
 
@@ -82,7 +83,13 @@ extension IETF.RFC.`1952` {
     ) throws(Error) -> Member {
         var decompressor = Decompressor()
         var content: [Byte] = []
-        try decompressor.take(from: &rest, into: &content, maximum: room < .max ? Cardinal(room + 1) : .max)
+        let bound = room < .max ? Cardinal(room + 1) : .max
+        let used = try rest.withUnsafeBufferPointer { bytes throws(Error) in
+            var remaining = unsafe bytes[...]
+            try unsafe decompressor.take(from: &remaining, into: &content, maximum: bound)
+            return unsafe remaining.startIndex
+        }
+        rest = rest.dropFirst(used)
         let count = UInt(content.count)
         guard count <= room else { throw .oversized(maximum: maximum) }
         guard decompressor.isFinished, let header = decompressor.header else { throw .truncated }

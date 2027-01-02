@@ -22,8 +22,9 @@ extension IETF.RFC.`1952`.Header.Scan {
         }
     }
 
-    mutating func take<Input>(from rest: inout Input) throws(IETF.RFC.`1952`.Error) -> Bool
-    where Input: Swift::Collection, Input.SubSequence == Input, Input.Element == Byte {
+    mutating func take(
+        from rest: inout Slice<UnsafeBufferPointer<Byte>>
+    ) throws(IETF.RFC.`1952`.Error) -> Bool {
         var failure: IETF.RFC.`1952`.Error?
         let isWhole = unsafe rest.read { bytes in
             do throws(IETF.RFC.`1952`.Error) {
